@@ -1,0 +1,122 @@
+# =============================================================================
+# generic-castle.truscript
+#
+# Builds the most generic medieval castle you can imagine, in TruWorlds:
+#   * a square outer curtain wall with crenellated battlements
+#   * a corner tower at each of the four corners
+#   * a gatehouse (wooden door + stone lintel) in the front wall
+#   * a central keep
+#   * a flag on top of every tower and the keep
+#
+# This is a TruScript program (see the language spec). It only uses core
+# language features plus the conventional TruWorlds host types:
+#   - `world`   : the global the host seeds for the world the script is in
+#   - `Part`    : a building block, constructed with `new`
+#   - `Vector3` : a 3D position / size
+#   - `Color3`  : an RGB colour, components in 0..1
+# Parts are anchored (they do not fall) and parented to `world` so they appear.
+# =============================================================================
+
+# ---- Dimensions (studs). Tweak these to resize the whole castle. ------------
+
+HALF      = 24      # distance from the centre to each curtain wall
+WALL_H    = 12      # height of the curtain walls
+THICK     = 3       # wall / battlement thickness
+TOWER     = 8       # corner-tower footprint (square side)
+TOWER_H   = 18      # corner-tower height
+KEEP      = 14      # central keep footprint (square side)
+KEEP_H    = 22      # central keep height
+MERLON    = 2       # size of one battlement block (the "teeth" on the wall)
+GATE_W    = 8       # width of the gateway
+GATE_H    = 8       # height of the wooden door
+
+# ---- Palette ----------------------------------------------------------------
+
+STONE  = new Color3(0.55, 0.55, 0.58)   # curtain walls
+ROCK   = new Color3(0.48, 0.48, 0.52)   # towers and keep
+WOOD   = new Color3(0.45, 0.28, 0.12)   # the gate door
+GRASS  = new Color3(0.30, 0.55, 0.25)   # courtyard / ground
+BANNER = new Color3(0.80, 0.12, 0.16)   # flags
+POLE   = new Color3(0.20, 0.20, 0.22)   # flagpoles
+
+# ---- Helpers ----------------------------------------------------------------
+
+# Create one anchored block, positioned by its centre, and add it to the world.
+func block(name, px, py, pz, sx, sy, sz, color):
+    return new Part() {
+        Name     = name,
+        Anchored = true,
+        Size     = new Vector3(sx, sy, sz),
+        Position = new Vector3(px, py, pz),
+        Color    = color,
+        Parent   = world,
+    }
+
+# Walk the perimeter of a square (centre cx,cz, half-extent `half`) and place
+# battlement "merlons" with gaps between them, sitting on top at height `top_y`.
+# Used for the curtain walls, every tower, and the keep — one rule, reused.
+func crenellate(cx, cz, half, top_y, color):
+    local y = top_y + MERLON / 2
+    local p = -half
+    while p <= half:
+        # north & south edges (vary x)
+        block("Merlon", cx + p, y, cz - half, MERLON, MERLON, MERLON, color)
+        block("Merlon", cx + p, y, cz + half, MERLON, MERLON, MERLON, color)
+        # east & west edges (vary z)
+        block("Merlon", cx - half, y, cz + p, MERLON, MERLON, MERLON, color)
+        block("Merlon", cx + half, y, cz + p, MERLON, MERLON, MERLON, color)
+        p += MERLON * 2
+
+# A solid square tower with battlements and a flag on top.
+func tower(name, cx, cz, side, height, color):
+    block(name, cx, height / 2, cz, side, height, side, color)
+    crenellate(cx, cz, side / 2, height, color)
+    flag(cx, cz, height)
+
+# A flagpole with a banner, planted at (cx, cz) on top of something `top_y` tall.
+func flag(cx, cz, top_y):
+    local pole_h = 6
+    local base = top_y + MERLON
+    block("Flagpole", cx, base + pole_h / 2, cz, 0.4, pole_h, 0.4, POLE)
+    block("Banner", cx + 1.6, base + pole_h - 1.5, cz, 3, 2, 0.2, BANNER)
+
+# =============================================================================
+# Build the castle
+# =============================================================================
+
+print("Raising the castle...")
+
+# Ground / courtyard: a flat slab whose top surface sits at y = 0.
+local span = HALF * 2 + TOWER
+block("Courtyard", 0, -0.5, 0, span, 1, span, GRASS)
+
+# Three solid curtain walls (north, east, west), centred at y = WALL_H/2.
+block("WallNorth", 0, WALL_H / 2,  HALF, HALF * 2, WALL_H, THICK, STONE)
+block("WallEast",  HALF, WALL_H / 2, 0,  THICK, WALL_H, HALF * 2, STONE)
+block("WallWest", -HALF, WALL_H / 2, 0,  THICK, WALL_H, HALF * 2, STONE)
+
+# Front (south) wall, split into two segments to leave a gateway in the middle.
+local seg_len = HALF - GATE_W / 2
+local seg_x   = (HALF + GATE_W / 2) / 2
+block("WallSouthLeft",  -seg_x, WALL_H / 2, -HALF, seg_len, WALL_H, THICK, STONE)
+block("WallSouthRight",  seg_x, WALL_H / 2, -HALF, seg_len, WALL_H, THICK, STONE)
+
+# Gatehouse: a wooden door, with a stone lintel bridging the gap above it.
+block("GateDoor", 0, GATE_H / 2, -HALF, GATE_W, GATE_H, THICK, WOOD)
+block("GateLintel", 0, GATE_H + (WALL_H - GATE_H) / 2, -HALF, GATE_W, WALL_H - GATE_H, THICK, STONE)
+
+# Battlements running along the top of the whole curtain-wall ring.
+crenellate(0, 0, HALF, WALL_H, STONE)
+
+# A tower at each of the four corners.
+tower("TowerNE",  HALF,  HALF, TOWER, TOWER_H, ROCK)
+tower("TowerNW", -HALF,  HALF, TOWER, TOWER_H, ROCK)
+tower("TowerSE",  HALF, -HALF, TOWER, TOWER_H, ROCK)
+tower("TowerSW", -HALF, -HALF, TOWER, TOWER_H, ROCK)
+
+# The central keep, the tallest structure, with its own battlements and flag.
+block("Keep", 0, KEEP_H / 2, 0, KEEP, KEEP_H, KEEP, ROCK)
+crenellate(0, 0, KEEP / 2, KEEP_H, ROCK)
+flag(0, 0, KEEP_H)
+
+print("The castle is built. Long may it stand!")
